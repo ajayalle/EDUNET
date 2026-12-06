@@ -1,10 +1,10 @@
 # Battery Test Bench Simulator
 
-[![Quality CI](https://github.com/ajayalle/EDUNET/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/ajayalle/EDUNET/actions/workflows/regression.yml)
+[![Quality CI](https://github.com/ajayalle/battery-test-bench-simulator/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/ajayalle/battery-test-bench-simulator/actions/workflows/regression.yml)
 
 A Streamlit-based educational dashboard for exploring simulated battery-cell and pack behavior. The project models charging, discharging and cycling through an interactive virtual test bench.
 
-[Local project walkthrough](docs/DEMO.md) · [Quality workflow](https://github.com/ajayalle/EDUNET/actions/workflows/regression.yml)
+[Local project walkthrough](docs/DEMO.md) · [Quality workflow](https://github.com/ajayalle/battery-test-bench-simulator/actions/workflows/regression.yml)
 
 ## Features
 
@@ -20,8 +20,8 @@ Python, Streamlit, Pandas, NumPy and Plotly.
 ## Run locally
 
 ```bash
-git clone https://github.com/ajayalle/EDUNET.git
-cd EDUNET
+git clone https://github.com/ajayalle/battery-test-bench-simulator.git
+cd battery-test-bench-simulator
 python -m venv .venv
 ```
 
