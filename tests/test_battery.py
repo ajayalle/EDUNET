@@ -1,30 +1,11 @@
-"""Regression tests for the educational simulation model.
-
-Run with python -m unittest discover -s tests.
-Extract model functions to avoid executing the Streamlit UI at import.
-"""
-import ast
+"""Regression tests for the educational battery model (no Streamlit runtime required)."""
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
+from unittest.mock import patch
 
-import numpy as np
+from battery_model import initialize_cells, run_simulation_step
 
 
 class BatteryRegressionTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        source = (Path(__file__).resolve().parents[1] / "stram1.py").read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        names = {"get_ocv", "get_cell_properties", "stop_cell", "run_simulation_step"}
-        model = ast.Module(body=[node for node in tree.body
-                                 if isinstance(node, ast.FunctionDef) and node.name in names],
-                           type_ignores=[])
-        cls.ns = {"np": np, "MIN_SOC": 0.1, "MAX_SOC": 99.9,
-                  "st": SimpleNamespace(session_state=SimpleNamespace(
-                      simulation_mode="Discharge", simulation_running=True))}
-        exec(compile(model, "battery_model", "exec"), cls.ns)
-
     def cell(self, soc=50, capacity=20):
         return {"soc": soc, "type": "LFP", "effective_capacity_ah": capacity,
                 "capacity_ah": 20, "internal_resistance": 0.002,
@@ -33,7 +14,8 @@ class BatteryRegressionTests(unittest.TestCase):
                 "status": "Idle", "current": 0.0}
 
     def step(self, cell, mode, current=20, seconds=1):
-        return self.ns["run_simulation_step"](cell, mode, current, seconds)
+        return run_simulation_step(cell, mode, current, seconds,
+                                   simulation_mode=mode, simulation_running=True)
 
     def test_zero_capacity_stops_without_division(self):
         cell = self.step(self.cell(capacity=0), "Discharge")
@@ -69,6 +51,24 @@ class BatteryRegressionTests(unittest.TestCase):
         self.step(cell, "Discharge", seconds=0)
         self.assertEqual(cell["soc"], 50)
         self.assertEqual(cell["status"], "Idle")
+
+    def test_initialization_uses_callback_and_chemistry(self):
+        events = []
+        with patch("battery_model.random.uniform", return_value=97.0):
+            cells = initialize_cells(["LFP", "NMC"], events.append)
+        self.assertEqual([cell["type"] for cell in cells], ["LFP", "NMC"])
+        self.assertEqual([cell["soc"] for cell in cells], [97.0, 97.0])
+        self.assertEqual([cell["capacity_ah"] for cell in cells], [20, 25])
+        self.assertEqual(len(events), 2)
+
+    def test_cycle_status_and_stopped_state(self):
+        cell = run_simulation_step(self.cell(), "Discharge", 20, 1,
+                                   simulation_mode="Cycle", simulation_running=True)
+        self.assertEqual(cell["status"], "Cycling")
+        cell = run_simulation_step(cell, "Charge", 20, 1,
+                                   simulation_mode="Cycle", simulation_running=False)
+        self.assertEqual(cell["status"], "Idle")
+        self.assertEqual(cell["current"], 0.0)
 
 
 if __name__ == "__main__":
