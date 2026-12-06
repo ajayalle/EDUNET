@@ -1,5 +1,7 @@
 # Battery Test Bench Simulator
 
+[![Quality CI](https://github.com/ajayalle/EDUNET/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/ajayalle/EDUNET/actions/workflows/regression.yml)
+
 A Streamlit-based educational dashboard for exploring simulated battery-cell and pack behavior. The project models charging, discharging and cycling through an interactive virtual test bench.
 
 ## Features
@@ -61,3 +63,9 @@ This is an educational simulation, not a validated battery management system or 
 ## Author
 
 [Ajay Alle](https://github.com/ajayalle) · [Portfolio](https://ajayalle.vercel.app)
+
+## Continuous integration
+
+CI runs Ruff correctness checks, Python compilation, regression tests, `pip check`, and pip-audit against the installed application package versions. The application dependency list is unchanged. CI tools are installed separately. The audit reports known package advisories, not all possible vulnerabilities.
+
+The badge reports the workflow status for `main`, so it may not show a run until this change is merged.
