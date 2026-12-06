@@ -36,6 +36,15 @@ if 'theme' not in st.session_state:
     st.session_state.theme = "Dark"
 if 'events' not in st.session_state:
     st.session_state.events = []
+if 'cycle_charge_phase' not in st.session_state:
+    st.session_state.cycle_charge_phase = False
+if 'simulation_elapsed_s' not in st.session_state:
+    st.session_state.simulation_elapsed_s = 0
+
+MAX_HISTORY_POINTS = 1200
+MAX_EVENTS = 200
+MIN_SOC = 0.1
+MAX_SOC = 99.9
 
 # --- Theme and Styling ---
 THEMES = {
@@ -141,11 +150,28 @@ def initialize_cells(config_list):
     log_event(f"Configured {len(cells)} cells successfully.")
     return cells
 
+def stop_cell(cell):
+    """Mark a cell idle when it cannot or should not accept current."""
+    cell['status'] = 'Idle'
+    cell['current'] = 0.0
+    return cell
+
+
 def run_simulation_step(cell, mode, current_a, time_step_s):
-    """Simulates one step of charging or discharging with SoH degradation."""
-    # 1. Update SoC based on effective capacity
+    """Simulate a step without transferring charge past the modeled SoC limits."""
+    capacity = cell['effective_capacity_ah']
+    if capacity <= 0 or time_step_s <= 0 or current_a <= 0:
+        return stop_cell(cell)
+
+    remaining_soc = cell['soc'] - MIN_SOC if mode == 'Discharge' else MAX_SOC - cell['soc']
+    if remaining_soc <= 1e-9:
+        return stop_cell(cell)
+
+    # Limit the last step to the available charge of this individual cell.
+    max_current = remaining_soc / 100 * capacity * 3600 / time_step_s
+    current_a = min(current_a, max_current)
     delta_charge_ah = (current_a * time_step_s) / 3600
-    soc_change = (delta_charge_ah / cell['effective_capacity_ah']) * 100
+    soc_change = (delta_charge_ah / capacity) * 100
     
     if mode == "Discharge":
         cell['soc'] -= soc_change
@@ -154,6 +180,10 @@ def run_simulation_step(cell, mode, current_a, time_step_s):
         cell['soc'] += soc_change
         cell['status'] = "Cycling" if st.session_state.simulation_mode == "Cycle" else "Charging"
     cell['soc'] = max(0, min(100, cell['soc']))
+    if mode == 'Discharge' and cell['soc'] <= MIN_SOC + 1e-9:
+        cell['soc'] = MIN_SOC
+    elif mode == 'Charge' and cell['soc'] >= MAX_SOC - 1e-9:
+        cell['soc'] = MAX_SOC
 
     # 2. Update Voltage
     ocv = get_ocv(cell['soc'], cell['type'])
@@ -179,14 +209,16 @@ def run_simulation_step(cell, mode, current_a, time_step_s):
     cell['temperature'] = max(20, min(60, cell['temperature']))
     cell['current'] = current_a if mode == "Discharge" else -current_a
     
-    if not st.session_state.simulation_running:
-        cell['status'] = "Idle"
-        cell['current'] = 0.0
+    if (not st.session_state.simulation_running or cell['effective_capacity_ah'] <= 0
+            or (mode == 'Discharge' and cell['soc'] <= MIN_SOC)
+            or (mode == 'Charge' and cell['soc'] >= MAX_SOC)):
+        stop_cell(cell)
     return cell
 
 def log_event(message):
     """Adds a timestamped event to the log."""
     st.session_state.events.insert(0, f"{time.strftime('%H:%M:%S')} - {message}")
+    del st.session_state.events[MAX_EVENTS:]
 
 # --- UI Rendering Functions ---
 def create_plotly_chart(df):
@@ -212,6 +244,7 @@ def create_plotly_chart(df):
         yaxis_gridcolor=theme['grid'],
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
     )
+    fig.update_xaxes(title_text='Simulated time (s)', row=3, col=1)
     return fig
 
 def show_dashboard():
@@ -303,10 +336,13 @@ with st.sidebar:
     if st.button("⚡ **Configure Test Bench**", use_container_width=True, type="primary"):
         if st.session_state.cells_config:
             with st.spinner("Configuring bench..."):
-                st.session_state.cells = initialize_cells(st.session_state.cells_config)
+                st.session_state.simulation_running = False
                 st.session_state.simulation_data = []
                 st.session_state.cycle_count = 0
+                st.session_state.cycle_charge_phase = False
+                st.session_state.simulation_elapsed_s = 0
                 st.session_state.events = []
+                st.session_state.cells = initialize_cells(st.session_state.cells_config)
             st.success(f"Bench '{st.session_state.bench_name}' configured.")
             time.sleep(1); st.rerun()
         else:
@@ -338,7 +374,8 @@ else: show_cell_details()
 
 # --- Simulation Loop ---
 if st.session_state.get('simulation_running', False):
-    current_data_step = {"Time": time.time()}
+    st.session_state.simulation_elapsed_s += 1
+    current_data_step = {"Time": st.session_state.simulation_elapsed_s}
     active_mode = "Charge" if st.session_state.get('cycle_charge_phase', False) else "Discharge"
     if st.session_state.simulation_mode != "Cycle":
         active_mode = st.session_state.simulation_mode
@@ -354,11 +391,18 @@ if st.session_state.get('simulation_running', False):
         current_data_step[f"{cell['id']}_SoH"] = updated_cell['soh']
 
     st.session_state.simulation_data.append(current_data_step)
-    
-    is_discharged = all(c['soc'] <= 0.1 for c in st.session_state.cells)
-    is_charged = all(c['soc'] >= 99.9 for c in st.session_state.cells)
-    
-    if st.session_state.simulation_mode == "Cycle":
+    del st.session_state.simulation_data[:-MAX_HISTORY_POINTS]
+
+    viable_cells = [c for c in st.session_state.cells if c['effective_capacity_ah'] > 0]
+    is_discharged = all(c['soc'] <= MIN_SOC for c in viable_cells)
+    is_charged = all(c['soc'] >= MAX_SOC for c in viable_cells)
+
+    if not viable_cells:
+        st.session_state.simulation_running = False
+        for cell in st.session_state.cells:
+            stop_cell(cell)
+        log_event('Simulation stopped: no cells have remaining effective capacity.')
+    elif st.session_state.simulation_mode == "Cycle":
         if active_mode == "Discharge" and is_discharged:
             st.session_state.cycle_charge_phase = True
             log_event("Discharge phase complete. Starting charge phase.")
@@ -369,6 +413,8 @@ if st.session_state.get('simulation_running', False):
             st.toast(f"Cycle {st.session_state.cycle_count} complete!")
     elif (active_mode == "Discharge" and is_discharged) or (active_mode == "Charge" and is_charged):
         st.session_state.simulation_running = False
+        for cell in st.session_state.cells:
+            stop_cell(cell)
         log_event(f"{active_mode} phase complete.")
         st.success(f"{active_mode} complete!")
 
