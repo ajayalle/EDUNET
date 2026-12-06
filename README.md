@@ -43,9 +43,16 @@ flowchart LR
 
 | File | Purpose |
 | --- | --- |
-| `stram1.py` | Simulation and Streamlit interface |
+| `stram1.py` | Streamlit entry point and session-state orchestration |
+| `battery_model.py` | Chemistry properties and simulation calculations |
+| `dashboard_theme.py` | Original theme definitions and dashboard styling |
+| `tests/test_battery.py` | Direct model regression tests |
 | `requirements.txt` | Python dependencies |
 | `requirements_txt.txt` | Original dependency list retained for compatibility |
+
+## Tests
+
+Run `python -m unittest discover -s tests` after installing dependencies. The model tests import the standalone simulation module without starting Streamlit.
 
 ## Limitations
 
